@@ -18,7 +18,7 @@ Unofficial Home Assistant custom integration for TESY MyTESY cloud appliances, p
 >
 > **Help enable controls:** If you own one of these appliances, [open an issue](https://github.com/Kosztyk/MyTesyCloud/issues) with its family, exact model and firmware version. Control commands can be enabled for each family as soon as a contributor tests and validates the command payloads and resulting appliance state on a real unit of that family. CN06AS convector testing does not validate water-heater commands.
 
-This integration uses **cloud polling** for status and MQTT-over-WebSocket for power, temperature and preset commands. Sensors and binary sensors are read-only.
+This integration uses **cloud polling** for status and MQTT-over-WebSocket for power, temperature and preset commands. Sensors and binary sensors are read-only. See the [API reference](reference/README.md) for request fields and command payloads.
 
 ## Tested hardware
 
@@ -94,9 +94,7 @@ Per device (per MAC address), the integration creates:
 
 ## HACS installation
 
-Before the integration is included in the default HACS catalog, open **HACS → Custom repositories**, add `https://github.com/Kosztyk/MyTesyCloud`, select **Integration**, install **MyTESY Cloud Convector**, and restart Home Assistant.
-
-After the catalog submission is accepted, the custom-repository step will not be necessary.
+In **HACS**, search for **MyTESY Cloud Convector** in the default catalog and download it. Restart Home Assistant, then add **MyTESY Cloud** under **Settings → Devices & services → Add integration**.
 
 ## Installation
 

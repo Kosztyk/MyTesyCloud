@@ -55,7 +55,7 @@ diagnostic entity. The README now describes that behavior and the two rolling
 
 ## Reference material
 
-A 9 MB standalone `tesy.js` reference bundle was moved to `reference/tesy.js` because it is not imported by the integration's Python modules.
+The [API reference](reference/README.md) documents the REST endpoints, MQTT commands and payloads used by this integration.
 
 ## v1.1.6 legacy energy identity
 
