@@ -22,13 +22,13 @@ def check(root=ROOT):
     f=root/"custom_components/mytesy/manifest.json"
     if f.is_file():
         m=json.loads(f.read_text())
-        if m.get("domain")!="mytesy" or not re.fullmatch(r"\d+\.\d+\.\d+", str(m.get("version", ""))):
+        if m.get("domain")!="mytesy" or not re.fullmatch(r"\d+\.\d+\.\d+(?:b[1-9]\d*)?", str(m.get("version", ""))):
             errors.append("Manifest domain/version invalid")
         if not m.get("codeowners") or not m.get("documentation") or not m.get("issue_tracker"):
             errors.append("Missing codeowner/docs/issues")
         if list(m) != ["domain","name"]+sorted(k for k in m if k not in ["domain","name"]):
             errors.append("Manifest key order invalid")
-        if not re.fullmatch(r"\d+\.\d+\.\d+",str(m.get("version",""))):
+        if not re.fullmatch(r"\d+\.\d+\.\d+(?:b[1-9]\d*)?",str(m.get("version",""))):
             errors.append("Invalid version")
     source=root/"custom_components/mytesy/strings.json"
     fallback=root/"custom_components/mytesy/translations/en.json"

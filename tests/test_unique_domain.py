@@ -17,12 +17,14 @@ class TestUniqueDomain(unittest.TestCase):
         editor=(COMPONENT/'www'/'schedule-editor.js').read_text()
         self.assertIn('PANEL_PATH = "mytesy-schedules"', frontend)
         self.assertIn("this._hass.callService('mytesy',service,data)",editor)
-        self.assertIn("new URL(a.editor_url,location.origin).searchParams.get('mac')===this.mac", editor)
+        self.assertIn("const PANEL_PATH = '/mytesy-schedules'", editor)
 
     def test_release_workflow_targets_new_domain(self):
         release=(ROOT/'.github/workflows/release.yml').read_text()
         self.assertIn('custom_components/mytesy/manifest.json', release)
-        self.assertIn('1.2.13', release)
+        version = json.loads((COMPONENT/'manifest.json').read_text())['version']
+        self.assertIn(f'RELEASE_VERSION: "{version}"', release)
+        self.assertTrue((ROOT/f'RELEASE_NOTES_{version}.md').is_file())
         self.assertNotIn('custom_components/tesy/', release)
 
 if __name__=='__main__':

@@ -12,7 +12,7 @@ reset_history:
         text:
 set_program_interval:
   name: Set TESY program interval (advanced)
-  description: Writes one weekly heating interval. Confirmed working by the maintainer on TESY CN06AS firmware 4.79; select the correct program number.
+  description: Write a native weekly interval. Choose native_day for new actions. Omit program_number to calculate the slot and set previous_program_number to edit an existing interval.
   fields:
     entry_id:
       name: MyTESY account entry ID (optional)
@@ -23,18 +23,29 @@ set_program_interval:
       required: true
       selector:
         text:
+    native_day:
+      name: Weekday
+      description: Native weekday, from Monday (0) to Sunday (6). Supply either native_day or the compatibility field day.
+      selector:
+        number:
+          min: 0
+          max: 6
+          mode: box
     day:
-      required: true
+      name: Weekday (older automations)
+      description: With program_number alone, Monday is 1 and Sunday is 7 (0 also selects Monday). With previous_program_number or with no slot, Monday is 0 and Sunday is 6.
       selector:
         number:
           min: 0
           max: 7
           mode: box
     from:
+      description: Start on the hour or half-hour in the heater's local time.
       required: true
       selector:
         text:
     to:
+      description: End on the hour or half-hour. Both 23:59 and 24:00 are supported.
       required: true
       selector:
         text:
@@ -42,15 +53,24 @@ set_program_interval:
       required: true
       selector:
         number:
-          min: 5
-          max: 35
+          min: 10
+          max: 30
+          step: 1
           mode: box
     program_number:
-      required: true
+      description: Optional native slot matching the day and start time.
+      required: false
       selector:
         number:
           min: 1
-          max: 255
+          max: 336
+          mode: box
+    previous_program_number:
+      description: Existing slot to replace (optional).
+      selector:
+        number:
+          min: 1
+          max: 336
           mode: box
 delete_program_interval:
   name: Delete TESY program interval (advanced)
@@ -70,7 +90,7 @@ delete_program_interval:
       selector:
         number:
           min: 1
-          max: 255
+          max: 336
           mode: box
 
 manage_group:

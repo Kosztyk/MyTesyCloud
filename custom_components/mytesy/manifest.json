@@ -1,6 +1,7 @@
 {
   "domain": "mytesy",
   "name": "MyTESY Cloud",
+  "after_dependencies": ["frontend"],
   "codeowners": [
     "@Kosztyk"
   ],
@@ -22,5 +23,5 @@
   "requirements": [
     "paho-mqtt>=2.1.0"
   ],
-  "version": "1.2.13"
+  "version": "1.2.14"
 }

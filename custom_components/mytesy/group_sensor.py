@@ -2,6 +2,7 @@
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
+from .groups import group_records
 
 async def async_setup_entry(hass, entry, async_add_entities):
     stats = hass.data[DOMAIN][entry.entry_id]["statistics"]
@@ -15,15 +16,11 @@ class TesyGroupsSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"{entry_id}_cloud_groups"
     @property
     def _groups(self):
-        raw = (self.coordinator.data or {}).get("__groups__")
-        if isinstance(raw, list): return raw
-        if isinstance(raw, dict):
-            for key in ("groups", "data"):
-                if isinstance(raw.get(key), list): return raw[key]
-            if all(isinstance(v, dict) for v in raw.values()): return list(raw.values())
-        return []
+        return group_records((self.coordinator.data or {}).get("__groups__"))
     @property
-    def native_value(self): return len(self._groups)
+    def native_value(self):
+        groups = self._groups
+        return len(groups) if groups is not None else None
     @property
     def extra_state_attributes(self):
-        return {"groups": [{"id": x.get("id"), "name": x.get("name"), "devices": x.get("devices", [])} for x in self._groups[:32]]}
+        return {"groups": [{"id": x.get("id"), "name": x.get("name"), "devices": x.get("devices", [])} for x in (self._groups or [])[:32]]}

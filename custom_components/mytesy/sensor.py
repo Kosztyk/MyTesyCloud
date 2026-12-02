@@ -21,7 +21,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import TesyCloudCoordinator
-from .device_families import supports_water_heater
+from .device_families import supports_convector
+from .schedule_sensor import TesyScheduleEditor, migrate_editor_unique_id
 
 
 def _safe_float(v: Any) -> float | None:
@@ -275,9 +276,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         entities.append(TesyCloudHistoryHoursSensor(coordinator, mac, kind="heating"))
         entities.append(TesyCloudDeviceProfileSensor(coordinator, mac))
         entities.append(TesyCloudProgramSnapshotSensor(coordinator, mac))
-        from .schedule_sensor import TesyScheduleEditor
-        if not supports_water_heater(_device(coordinator, mac)):
-            entities.append(TesyScheduleEditor(coordinator, mac))
+        if supports_convector(_device(coordinator, mac)):
+            editor = TesyScheduleEditor(coordinator, mac, entry.entry_id)
+            migrate_editor_unique_id(hass, editor)
+            entities.append(editor)
 
     from .statistics_sensor import TesyNativeStatSensor
     stats = hass.data[DOMAIN][entry.entry_id].get("statistics")

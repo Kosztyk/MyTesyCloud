@@ -15,15 +15,16 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import TesyCloudError
-from .const import DOMAIN
-from .device_families import supports_water_heater
+from .const import CONVECTOR_MAX_TEMPERATURE, CONVECTOR_MIN_TEMPERATURE, DOMAIN
+from .device_families import supports_convector
 from .coordinator import TesyCloudCoordinator
 from .status import cloud_connected, derived_power_on, heating_active, stale_active_state
+from .temperature import convector_target_temperature, temperature_reading
 
 PRESET_COMFORT = "comfort"
 PRESET_ECO = "eco"
 PRESET_SLEEP = "sleep"
-PRESET_MODES = [PRESET_COMFORT, PRESET_ECO, PRESET_SLEEP]
+PRESET_MODES = [PRESET_COMFORT, PRESET_ECO, PRESET_SLEEP, "program", "heating"]
 
 
 def _payload(coordinator: TesyCloudCoordinator, mac: str) -> dict[str, Any]:
@@ -48,20 +49,22 @@ def _device(coordinator: TesyCloudCoordinator, mac: str) -> dict[str, Any]:
 def _hvac_action(state: dict[str, Any]) -> HVACAction:
     if not derived_power_on(state):
         return HVACAction.OFF
-    h = state.get("heating")
-    if isinstance(h, str) and h.lower() == "on":
+    if heating_active(state):
         return HVACAction.HEATING
     return HVACAction.IDLE
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     coordinator: TesyCloudCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    entities = [TesyCloudClimate(coordinator, mac) for mac, row in (coordinator.data or {}).items() if not supports_water_heater(row.get("device") or {})]
+    entities = [TesyCloudClimate(coordinator, mac) for mac, row in (coordinator.data or {}).items() if supports_convector(row.get("device") or {})]
     async_add_entities(entities)
 
 
 class TesyCloudClimate(CoordinatorEntity[TesyCloudCoordinator], ClimateEntity):
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_min_temp = CONVECTOR_MIN_TEMPERATURE
+    _attr_max_temp = CONVECTOR_MAX_TEMPERATURE
+    _attr_target_temperature_step = 1
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
     _attr_preset_modes = PRESET_MODES
     _attr_supported_features = (
@@ -84,7 +87,7 @@ class TesyCloudClimate(CoordinatorEntity[TesyCloudCoordinator], ClimateEntity):
         # Keep idle devices available; Tesy often stops updating timestamps while
         # the heater is simply off/idle. Control path still exists as long as the
         # device is present in the account snapshot.
-        return bool(_payload(self.coordinator, self._mac))
+        return super().available and bool(_payload(self.coordinator, self._mac))
 
     @property
     def device_info(self):
@@ -108,20 +111,18 @@ class TesyCloudClimate(CoordinatorEntity[TesyCloudCoordinator], ClimateEntity):
         return _hvac_action(_state(self.coordinator, self._mac))
 
     @property
-    def current_temperature(self) -> float | None:
-        v = _state(self.coordinator, self._mac).get("current_temp")
-        try:
-            return float(v)
-        except Exception:
-            return None
+    def native_current_temperature(self) -> float | None:
+        return temperature_reading(_state(self.coordinator, self._mac).get("current_temp"))
 
     @property
-    def target_temperature(self) -> float | None:
-        v = _state(self.coordinator, self._mac).get("temp")
-        try:
-            return float(v)
-        except Exception:
-            return None
+    def native_target_temperature(self) -> float | None:
+        return convector_target_temperature(_state(self.coordinator, self._mac))
+
+    if not hasattr(ClimateEntity, "native_temperature_unit"):
+        # Home Assistant before 2026.11 reads the unprefixed properties.
+        _attr_temperature_unit = _attr_native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def preset_mode(self) -> str | None:
@@ -187,8 +188,8 @@ class TesyCloudClimate(CoordinatorEntity[TesyCloudCoordinator], ClimateEntity):
             raise HomeAssistantError(f"No target temperature provided for {self._attr_name}")
         device = _device(self.coordinator, self._mac)
         try:
-            await self.coordinator.api.async_set_temperature(device, float(temperature))
-            self._apply_optimistic_state(temp=float(temperature))
+            target = await self.coordinator.api.async_set_temperature(device, temperature)
+            self._apply_optimistic_state(temp=target)
             await self._async_refresh_after_command()
         except TesyCloudError as err:
             raise HomeAssistantError(f"Failed to set temperature for {self._attr_name}: {err}") from err

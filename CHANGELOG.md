@@ -1,3 +1,30 @@
+# Changelog
+
+## 1.2.14 — Heater cards and native weekly schedules
+
+- Select a convector by its illustrated device card, open its weekly editor and reveal its MAC address when needed. The picker adapts to phone and desktop layouts.
+- Register the schedule panel when the frontend starts late and register its routes once when multiple accounts load together.
+- Match the CN05/CN06 Android timetable’s weekday ordering, 336 half-hour start slots, whole-degree targets and end-of-day options. Calendar and action writes share conflict checks and cloud read-back.
+- Use `native_day` for new automations. Stable v1.2.13 `day` plus `program_number` calls preserve ISO weekday interpretation when the supplied slot matches. See the [migration table](README.md#schedule-action-compatibility).
+- Match the app’s `program` and `heating` climate presets, target/Comfort/Eco ranges and calibration limits. Limit convector writes to recognized CN05/CN06 devices and correct model-specific read-only water-heater reporting.
+- Display the active profile’s target temperature in preset mode and the saved manual setpoint in heating mode.
+- Allow the first interval on an online supported convector with a reported empty program. Preserve omitted group fields during edits, refresh the groups sensor after changes and handle overlapping MQTT connections independently.
+
+## 1.2.14b3 — Weekly scheduler compatibility fixes
+
+- Match the convector editor's whole-degree 10–30 °C range and end-time choices. Preserve older readings during display, conflict checks and cloud read-back.
+- Validate action numbers before conversion so fractional weekdays and slot IDs cannot target another interval.
+- Use the heater's timezone for calendar reads and writes, and expand weekly events across the requested date range.
+- Show heater links when opening the sidebar and discard a form when switching heaters.
+
+## 1.2.14b2 — Native weekly scheduling (beta)
+
+- Correct weekday numbering and all 336 deterministic schedule identifiers; support midnight endings, detect overlaps and unify calendar/panel/service validation.
+- Serialize schedule writes per device, confirm deletion and recreation with read-back, and report unconfirmed or partially completed edits explicitly.
+- Restore the v1.2.13 cloud REST and MQTT communication, config flow, and sensor/history behavior. Experimental transport work from b1 is not included.
+- Preserve the integration domain, entity identities, historical energy data, and water-heater read-only policy.
+- Add offline scheduling and cloud-only regression tests. Revised schedule payloads remain unverified on hardware.
+
 ## 1.2.13 — Read-only water heaters and credential-safe errors
 
 - Keep B15, E32 and HPWH4_11 water-heater entities read-only: remove supported control features and all entity write methods. Block water-heater commands in the shared API, including schedule-service calls, and omit editable calendars/schedule links for those devices.
@@ -33,7 +60,6 @@ A dedicated switch on every convector device controls only whether **TESY schedu
 - Preserve existing cumulative energy entity names, IDs and estimated semantics.
 - Document unimplemented full scheduling/editor, groups and non-convector control.
 
-# Changelog
 
 ## v1.2.12 — HACS review corrections
 

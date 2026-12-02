@@ -27,7 +27,7 @@ def load_api():
                           and any(alias.name == "paho.mqtt.client" for alias in node.names))]
     namespace = {
         **runpy.run_path(str(COMP / "const.py")),
-        "supports_water_heater": FAMILIES["supports_water_heater"],
+        "supports_convector": FAMILIES["supports_convector"],
         "mqtt": SimpleNamespace(),
         "__name__": "mytesy_http_error_test",
     }
@@ -159,7 +159,7 @@ class HttpPrivacy(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("userPass", "".join(captured.output))
 
     async def test_water_heater_commands_cannot_reach_mqtt_or_app_log(self):
-        for model in ("B15", "B15_1", "E32", "E32_1", "HPWH4_11", "HPWH4_11_1", "BOILER_UNKNOWN"):
+        for model in ("B15", "B15_1", "E32", "E32_1", "HPWH4_11", "HPWH4_11_1", "BOILER_UNKNOWN", "FCU", "1006-v1", "2000-v1", "", "unknown"):
             for command in ("powerOnOff", "setStandby", "setMode", "setTemp", "setProgram", "deleteProgram"):
                 with self.subTest(model=model, command=command):
                     api = self.make_api()

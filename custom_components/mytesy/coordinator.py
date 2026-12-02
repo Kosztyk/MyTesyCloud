@@ -9,6 +9,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import TesyCloudApi, TesyCloudError, TesyCloudAuthError
 from .history import TesyHistoryManager
@@ -61,6 +62,9 @@ class TesyCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "state": state,
                     "name": _guess_device_name(dev_obj, mac_str),
                 }
+                zone_name = dev_obj.get("timezone")
+                if isinstance(zone_name, str) and zone_name.strip():
+                    out[mac_str]["schedule_time_zone"] = await dt_util.async_get_time_zone(zone_name.strip())
 
             if self._history is not None:
                 await self._history.process_snapshot(out)

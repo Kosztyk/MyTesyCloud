@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import logging
 
@@ -17,7 +18,9 @@ from .api import TesyCloudApi
 from .const import DOMAIN, CONF_USERNAME, CONF_PASSWORD, CONF_USER_ID, DEFAULT_SCAN_INTERVAL
 from .coordinator import TesyCloudCoordinator
 from .history import TesyHistoryManager
+from .groups import complete_group_edit
 from .statistics import TesyStatisticsCoordinator
+from .schedule import async_remove_interval, async_write_interval, schedule_integer
 
 PLATFORMS: list[str] = ["climate", "sensor", "binary_sensor", "switch", "number", "button", "calendar", "water_heater"]
 SERVICE_RESET_HISTORY = "reset_history"
@@ -95,41 +98,48 @@ def _register_services(hass: HomeAssistant) -> None:
 
     if not hass.services.has_service(DOMAIN, "set_program_interval"):
         async def _set_program_interval(call: ServiceCall) -> None:
-            record, payload = _resolve_device(hass, call.data["mac"], call.data.get("entry_id"))
-            await record["api"].async_send_command(payload["device"], "setProgram", {
-                "day": call.data["day"], "from": call.data["from"],
-                "to": call.data["to"], "temp": call.data["temp"],
-                "program_number": call.data["program_number"],
-            })
-            await record["coordinator"].async_request_refresh()
+            record, _ = _resolve_device(hass, call.data["mac"], call.data.get("entry_id"))
+            previous = call.data.get("previous_program_number")
+            supplied = call.data.get("program_number")
+            if "native_day" in call.data:
+                day = call.data["native_day"]
+            else:
+                day = call.data["day"]
+                if supplied is not None and previous is None:
+                    # Stable 1.2.13 required a slot and used ISO weekdays.
+                    # Zero was also accepted as an alias for Monday.
+                    day = max(0, day - 1)
+            await async_write_interval(
+                record["coordinator"], call.data["mac"], {**call.data, "day": day},
+                previous=previous, supplied_number=supplied,
+            )
 
         hass.services.async_register(
             DOMAIN, "set_program_interval", _set_program_interval,
-            schema=vol.Schema({
+            schema=vol.Schema(vol.All({
                 vol.Required("mac"): cv.string,
                 vol.Optional("entry_id"): cv.string,
-                vol.Required("day"): vol.All(vol.Coerce(int), vol.Range(min=0, max=7)),
+                vol.Exclusive("native_day", "weekday"): vol.All(schedule_integer, vol.Range(min=0, max=6)),
+                vol.Exclusive("day", "weekday"): vol.All(schedule_integer, vol.Range(min=0, max=7)),
                 vol.Required("from"): vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$"),
-                vol.Required("to"): vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$"),
-                vol.Required("temp"): vol.All(vol.Coerce(int), vol.Range(min=5, max=35)),
-                vol.Required("program_number"): vol.All(vol.Coerce(int), vol.Range(min=1, max=255)),
-            }),
+                vol.Required("to"): vol.Match(r"^(?:([01]\d|2[0-3]):[0-5]\d|24:00)$"),
+                vol.Required("temp"): vol.All(schedule_integer, vol.Range(min=10, max=30)),
+                vol.Optional("program_number"): vol.All(schedule_integer, vol.Range(min=1, max=336)),
+                vol.Optional("previous_program_number"): vol.All(schedule_integer, vol.Range(min=1, max=336)),
+            }, cv.has_at_least_one_key("native_day", "day"))),
         )
 
     if not hass.services.has_service(DOMAIN, "delete_program_interval"):
         async def _delete_program_interval(call: ServiceCall) -> None:
-            record, payload = _resolve_device(hass, call.data["mac"], call.data.get("entry_id"))
-            await record["api"].async_send_command(payload["device"], "deleteProgram", {
-                "program_number": call.data["program_number"],
-            })
-            await record["coordinator"].async_request_refresh()
+            record, _ = _resolve_device(hass, call.data["mac"], call.data.get("entry_id"))
+            await async_remove_interval(record["coordinator"], call.data["mac"], call.data["program_number"])
 
         hass.services.async_register(
             DOMAIN, "delete_program_interval", _delete_program_interval,
             schema=vol.Schema({
                 vol.Required("mac"): cv.string,
                 vol.Optional("entry_id"): cv.string,
-                vol.Required("program_number"): vol.All(vol.Coerce(int), vol.Range(min=1, max=255)),
+                vol.Required("program_number"): vol.All(schedule_integer, vol.Range(min=1, max=336)),
             }),
         )
 
@@ -143,10 +153,18 @@ def _register_services(hass: HomeAssistant) -> None:
                 raise HomeAssistantError("Group id is required")
             if action == "add_device" and ("group_id" not in params or "mac" not in params):
                 raise HomeAssistantError("Group id and device MAC are required")
-            if action == "create" and not str(params.get("name") or "").strip():
+            if (action == "create" or "name" in params) and not str(params.get("name") or "").strip():
                 raise HomeAssistantError("Group name is required")
             record = _resolve_record(hass, call.data.get("entry_id"))
-            await record["api"].async_group_request(endpoint, payload=params)
+            async with record.setdefault("group_lock", asyncio.Lock()):
+                if action == "edit" and not {"name", "devices"} <= params.keys():
+                    groups = await record["api"].async_group_request("get-my-groups")
+                    try:
+                        params = complete_group_edit(params, groups)
+                    except ValueError as err:
+                        raise HomeAssistantError(str(err)) from None
+                await record["api"].async_group_request(endpoint, payload=params)
+            await record["statistics"].async_request_refresh()
             await record["coordinator"].async_request_refresh()
 
         hass.services.async_register(
@@ -154,8 +172,8 @@ def _register_services(hass: HomeAssistant) -> None:
             schema=vol.Schema({
                 vol.Required("operation"): vol.In(["create", "edit", "delete", "add_device"]),
                 vol.Optional("entry_id"): cv.string,
-                vol.Optional("id"): vol.Coerce(int),
-                vol.Optional("group_id"): vol.Coerce(int),
+                vol.Optional("id"): vol.All(schedule_integer, vol.Range(min=1)),
+                vol.Optional("group_id"): vol.All(schedule_integer, vol.Range(min=1)),
                 vol.Optional("name"): cv.string,
                 vol.Optional("mac"): cv.string,
                 vol.Optional("devices"): [cv.string],

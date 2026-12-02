@@ -4,17 +4,20 @@ from homeassistant.components.number import NumberEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.const import UnitOfTemperature
 from homeassistant.exceptions import HomeAssistantError
-from .const import DOMAIN
-from .device_families import supports_water_heater
-FIELDS = {"comfortTemp": ("Comfort Temperature Setpoint", "setComfortTemp", 5, 35),
-          "ecoTemp": ("Eco Temperature Setpoint", "setEcoTemp", 5, 35),
-          "TCorrection": ("Temperature Correction Setting", "setTCorrection", -10, 10)}
+from .const import CONVECTOR_MAX_TEMPERATURE, CONVECTOR_MIN_TEMPERATURE, DOMAIN
+from .device_families import supports_convector
+
+FIELDS = {
+    "comfortTemp": ("Comfort Temperature Setpoint", "setComfortTemp", CONVECTOR_MIN_TEMPERATURE, CONVECTOR_MAX_TEMPERATURE),
+    "ecoTemp": ("Eco Temperature Setpoint", "setEcoTemp", CONVECTOR_MIN_TEMPERATURE, CONVECTOR_MAX_TEMPERATURE),
+    "TCorrection": ("Temperature Correction Setting", "setTCorrection", -4, 4),
+}
 
 async def async_setup_entry(hass, entry, async_add_entities):
     c=hass.data[DOMAIN][entry.entry_id]["coordinator"]
     entities=[]
     for mac, payload in (c.data or {}).items():
-        if supports_water_heater(payload.get("device") or {}): continue
+        if not supports_convector(payload.get("device") or {}): continue
         st=payload.get("state") or {}
         for field in FIELDS:
             obj=st.get(field)
@@ -44,7 +47,10 @@ class TesySettingNumber(CoordinatorEntity, NumberEntity):
         payload=(self.coordinator.data or {}).get(self.mac,{})
         st=payload.get("state") or {}
         # ECO retains existing duration, as required by mobile-app setEcoTemp payload.
-        params={"temp":int(value)}
+        low, high = self._attr_native_min_value, self._attr_native_max_value
+        if isinstance(value, bool) or not low <= value <= high:
+            raise HomeAssistantError(f"TESY {self.field} must be between {low} and {high} °C")
+        params = {"temp": round(value)}
         if self.field=="ecoTemp":
             eco=st.get("ecoTemp") or {}
             if not isinstance(eco,dict) or eco.get("time") is None:

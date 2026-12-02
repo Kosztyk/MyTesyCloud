@@ -4,7 +4,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.exceptions import HomeAssistantError
 from .const import DOMAIN
-from .device_families import supports_water_heater
+from .device_families import supports_convector
 from .schedule_frontend import async_sidebar_state, async_set_sidebar_visible
 
 FLAGS = {
@@ -26,7 +26,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     entities=[]
     await async_sidebar_state(hass)
     for mac, payload in (c.data or {}).items():
-        if supports_water_heater(payload.get("device") or {}): continue
+        if not supports_convector(payload.get("device") or {}): continue
         entities.append(TesySidebarVisibilitySwitch(c, mac))
         state = payload.get("state") or {}
         for field in FLAGS:

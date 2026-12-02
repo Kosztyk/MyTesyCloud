@@ -1,4 +1,5 @@
 """Regression: Home Assistant custom panel must use the defined JS tag."""
+import json
 from pathlib import Path
 import re
 import unittest
@@ -11,7 +12,9 @@ class TestSchedulePanelRegistration(unittest.TestCase):
         js = (ROOT / "www/schedule-editor.js").read_text()
         panel = re.search(r'PANEL_NAME\s*=\s*"([^"]+)"', py).group(1)
         self.assertIn(f"customElements.define('{panel}'", js)
-        self.assertIn("schedule-editor-1.2.13.js", py)
-        self.assertIn('"version": "1.2.13"', (ROOT / "manifest.json").read_text())
+        version = json.loads((ROOT / "manifest.json").read_text())["version"]
+        self.assertEqual(panel, "mytesy-schedule-panel-" + version.replace(".", "-"))
+        for asset in ("schedule-editor", "schedule-entity"):
+            self.assertIn(f"{asset}-{version}.js", py)
 
 if __name__ == "__main__": unittest.main()

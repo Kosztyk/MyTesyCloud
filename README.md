@@ -1,34 +1,65 @@
-## v1.2.13 — Read-only water heaters and credential-safe HTTP errors
+# MyTESY Cloud for Home Assistant
 
-A dedicated switch on every convector device controls only whether **TESY schedules** is shown in Home Assistant’s left navigation. It does not modify the heater weekly program. Sidebar visibility is saved and survives Home Assistant restarts. The mistaken schedule on/off switch inside the editor has been removed. Existing entities and energy sensor unique IDs are unchanged.
-
+Control TESY cloud convectors and manage their weekly programs from Home Assistant. The integration also monitors supported B15 and E32 water heaters and HPWH4_11 heat pump water heaters. It polls MyTESY for device state and sends supported convector commands over MQTT-over-WebSocket. [API reference](reference/README.md)
 
 <img width="1200" height="630" alt="mytesy" src="https://github.com/user-attachments/assets/b830e541-2b22-44d6-8575-e99e18ba18ca" />
 
+## Weekly schedules in v1.2.14
 
-# MyTESY Cloud Convector (Home Assistant)
+Open **TESY schedules** from the Home Assistant administrator sidebar. Each convector has a card with a heater illustration and its device name. Select **Open schedule** to see that heater’s reported weekly timetable. The cards include the reported model where available. A recognized living room gets a sofa icon, a bedroom gets a bed icon, and other rooms get a neutral heater card. The picker uses the Home Assistant area or device name, including **Sufragerie** and **Dormitor**. Cards sit side by side on larger screens and stack on phones. Turn on **Show MAC addresses** to distinguish heaters with similar names. Opening a device’s **Schedule editor** entity takes you directly to its timetable.
 
-> [!IMPORTANT]
-> **Existing manual installations must remove and re-add MyTESY Cloud.** The Home Assistant integration domain changed from `tesy` to `mytesy`. Back up Home Assistant, install under `/config/custom_components/mytesy/`, then remove the old cloud integration entry and add **MyTESY Cloud** again. Entity IDs, energy statistics and automations may require manual updates. See the [migration steps](#installation).
+![Weekly schedules showing Living and Dormitor CN06AS heater cards with sofa and bed icons and an Open schedule button on each card.](docs/heater-picker.webp)
 
-Unofficial Home Assistant custom integration for TESY MyTESY cloud appliances, primarily **convectors**, using the MyTESY **v4** cloud endpoint. B15/E32 water heaters and HPWH4_11 heat pump water heaters are supported for read-only monitoring where the cloud provides their state.
+- A new interval starts with the current weekday, `00:00`–`23:59` and 10 °C, as in the Android app. Set the weekday, start, end and target temperature for the interval you want to add. Start on the hour or half-hour and set a whole-degree target between 10 and 30 °C. End later the same day on a half-hour boundary, at `23:59` or at `24:00`. Split overnight intervals at midnight. Adjacent intervals can share a boundary.
+- To change an interval, select **Edit** beside its current time. MyTESY uses separate commands to delete and recreate an interval. Home Assistant checks the cloud after each command. If the editor reports that it deleted the original interval but could not confirm the replacement, inspect that day in MyTESY before trying again.
+- The **Show TESY schedules in sidebar** switch controls the navigation entry. To activate the weekly timetable as in the Android app, select the climate preset **program**. Select **heating** to return to regular heating. The separate **Weekly Program** switch reports and changes the device’s `programStatus` flag. A missing flag appears as **Status unavailable**. A supported, online heater with an explicitly empty program can accept its first interval. A failed cloud update, a missing program field or inconsistent slot identifiers keep editing unavailable.
+- The calendar interprets events in the heater’s reported timezone, with the Home Assistant timezone as a fallback. The panel, calendar and actions use the same interval validation.
 
-> [!NOTE]
-> **Water heaters are read-only in v1.2.13.** No B15, E32 or HPWH4_11 model/firmware has been physically tested. These entities keep reporting available temperatures, operating state and diagnostics, but expose no supported control features. Power, temperature, mode and schedule writes are disabled for these families, including direct integration service calls. Use the MyTESY app to control them.
->
-> **Help enable controls:** If you own one of these appliances, [open an issue](https://github.com/Kosztyk/MyTesyCloud/issues) with its family, exact model and firmware version. Control commands can be enabled for each family as soon as a contributor tests and validates the command payloads and resulting appliance state on a real unit of that family. CN06AS convector testing does not validate water-heater commands.
+Existing `mytesy` configuration entries upgrade in place. In HACS, update **MyTESY Cloud Convector** and restart Home Assistant. For older `tesy` installations, see the [domain migration steps](#installation). For scripts and automations, see [schedule action compatibility](#schedule-action-compatibility). [Release notes](RELEASE_NOTES_1.2.14.md) · [Validation](VALIDATION.md)
 
-This integration uses **cloud polling** for status and MQTT-over-WebSocket for power, temperature and preset commands. Sensors and binary sensors are read-only. See the [API reference](reference/README.md) for request fields and command payloads.
+If two accounts share a heater, each account has its own schedule editor. Existing editor entity IDs, custom names and icons carry over on upgrade. Climate and energy entities still identify the physical heater by MAC.
+
+### Schedule action compatibility
+
+For new calls to `mytesy.set_program_interval`, use `native_day`. Monday is `0` and Sunday is `6`. Home Assistant calculates the native slot from the weekday and start time. For example, this creates Monday 08:00–10:00 at 22 °C. Replace the example MAC address with your heater’s address.
+
+```yaml
+action: mytesy.set_program_interval
+data:
+  mac: "00:11:22:33:44:55"
+  native_day: 0
+  from: "08:00"
+  to: "10:00"
+  temp: 22
+```
+
+| Existing automation | How v1.2.14 interprets the call |
+| --- | --- |
+| v1.2.13 `day` and `program_number` on a create | `day` is ISO Monday `1` through Sunday `7`. `0` is also accepted for Monday. The supplied slot must match the weekday and start time. To migrate an arbitrary slot number, use `native_day` and omit `program_number`. |
+| v1.2.14 beta `day` without `program_number`, or `day` with `previous_program_number` | `day` keeps its beta meaning, Monday `0` through Sunday `6`. |
+| v1.2.14 beta `day` with `program_number` on a create | Rename `day` to `native_day` to keep the beta’s weekday numbering. |
+
+Use one weekday field per call. To edit an existing interval, pass its current slot as `previous_program_number`. Turning on **Show MAC addresses** gives the `mac` for the action. If two accounts contain the same MAC, supply the relevant `entry_id`. [Slot mapping and command payloads](reference/README.md#weekly-programming)
+
+## Appliance support
+
+| Appliance | Home Assistant support |
+| --- | --- |
+| CN05/CN06 cloud convectors | Climate controls, device settings, weekly schedules, calendar, sensors and diagnostics as available for the model. |
+| B15, E32, HPWH4_11 | Read-only temperatures, operating states and model-specific diagnostics where reported. E32 heat levels are shown as levels. Use the MyTESY app for control. |
+| FCU, legacy or unidentified models | The integration reserves CN05/CN06 control commands and weekly schedule writes for recognized CN05/CN06 devices. |
+
+If you own one of the water-heater families and can validate its controls, include the family, exact model and firmware when reporting the result. [Issue tracker](https://github.com/Kosztyk/MyTesyCloud/issues)
 
 ## Tested hardware
 
-The maintainer confirms that all available **convector** write operations and weekly schedule editing were exercised successfully on **two physical TESY Convector CN06AS heaters, firmware 4.79**. The maintained command set includes:
+The maintainer tested these controls on **two physical TESY CN06AS convectors, firmware 4.79**, with earlier integration releases.
 
 | Convector feature | Cloud command | Confirmation |
 | --- | --- | --- |
 | Power on/off | `onOff` | Maintainer-reported CN06AS test |
 | Target temperature | `setTemp` | Maintainer-reported CN06AS test |
-| Mode and presets | `setMode` | Maintainer-reported CN06AS test |
+| Comfort, Eco and Sleep presets | `setMode` | Maintainer-reported CN06AS test |
 | Adaptive Start | `setAdaptiveStart` | Maintainer-reported CN06AS test |
 | Anti-Frost | `setAntiFrost` | Maintainer-reported CN06AS test |
 | Open Window Detection | `setOpenedWindow` | Maintainer-reported CN06AS test |
@@ -38,15 +69,13 @@ The maintainer confirms that all available **convector** write operations and we
 | Comfort, Eco and correction settings | `setComfortTemp`, `setEcoTemp`, `setTCorrection` | Maintainer-reported CN06AS test |
 | Weekly schedule add, modify, delete | `setProgram`, `deleteProgram` | Maintainer-reported CN06AS test |
 
-The confirmed convector controls remain enabled. The hardware details above are the maintainer's confirmation; automated tests additionally cover HTTP error privacy, read-only water-heater behavior, API/flow structure and service handling, not physical devices.
-
-See [VALIDATION.md](VALIDATION.md) for the scope of hardware tests and the regression suite.
+The maintainer’s hardware tests predate the v1.2.14 slot and weekday corrections. The current schedule protocol was compared with MyTESY 3.0 Android build 172 and exercised with simulated cloud responses. Physical confirmation of the revised writes is still open. [Validation details](VALIDATION.md)
 
 ## Features
 
 Per device (per MAC address), the integration creates:
 
-- **Climate entity** (controllable: on/off, target temperature and comfort/eco/sleep presets)
+- **CN05/CN06 climate entity** with power, 10–30 °C whole-degree targets and `comfort`, `eco`, `sleep`, `program` and `heating` presets
   - Current temperature (`state.current_temp`)
   - Target temperature / setpoint (`state.temp`)
   - HVAC mode derived from `state.status` and `state.heating`, with stale active-state handling
@@ -58,7 +87,7 @@ Per device (per MAC address), the integration creates:
   - Program status (`state.programStatus`)
   - Time remaining (minutes) (`state.timeRemaining`)
   - Mode time (minutes) (`state.modeTime`)
-  - Temperature correction (`state.TCorrection`)
+  - Temperature correction (`state.TCorrection`, adjustable from −4 to +4 °C on supported convectors)
   - Comfort temperature (`state.comfortTemp.temp`)
   - Eco temperature (`state.ecoTemp.temp`)
   - Eco time (minutes) (`state.ecoTemp.time`)
@@ -85,6 +114,8 @@ Per device (per MAC address), the integration creates:
   - Adaptive start enabled (`state.adaptiveStart`)
   - Has internet (diagnostic; inferred from cloud-state freshness and idle presence, with the raw `hasInternet` value exposed as an attribute)
   - Waiting for connection (diagnostic) (`waitingForConnection`)
+
+The **TESY Cloud Device Groups** sensor shows the groups in the selected MyTESY account. `mytesy.manage_group` creates, edits and deletes groups or adds a device. Home Assistant requests the updated group list after a successful change. [Group operations](reference/README.md#https)
 
 ## Requirements
 
@@ -132,7 +163,7 @@ You can install both unrelated integrations together afterward: `custom_componen
 3. Fill in:
    - **E-mail**: your MyTESY login
    - **Password**: your MyTESY password
-   - **User ID**: see the section below
+   - **User ID** (optional): MyTESY normally returns this at sign-in. If automatic lookup fails, use the steps below.
 
 After submitting, Home Assistant will create entities for each device returned by the MyTESY API.
 
@@ -173,7 +204,7 @@ Tip: If you don’t see anything in Network, ensure “Preserve log” is enable
 
 - **Setup fails after updating files**
   - Restart Home Assistant fully (not only “Reload”).
-  - If the integration changed platforms, removing and re-adding the integration can help.
+  - If the panel still shows the old layout, reload the Home Assistant frontend after the restart.
 
 ## Security notes
 
@@ -189,20 +220,12 @@ API behavior may change without notice.
 
 HACS, Hassfest and packaging checks are run by GitHub Actions. These do not test commands against a live TESY device. See [VALIDATION.md](VALIDATION.md).
 
-## License
-
-[MIT License](LICENSE.txt); [original Romanian translation](docs/licenta-originala-ro.md).
-
-
-## Scheduler, settings and appliance support in v1.2.13
-
-- A **TESY schedules** custom panel is available at `/mytesy-schedules`, accessible using a Schedule editor sensor or the administrator sidebar. Its visibility is controlled by the **Show TESY schedules in sidebar** switch on a TESY convector; this affects navigation only, never heater programming.
-- Weekly Program is a separate device setting. When TESY returns `programStatus: null`, the switch is **Unavailable** and the schedule panel reports **Status unavailable**. The panel does not treat missing program data as an empty schedule and disables editing until program data is reported.
-- Cloud statistics, device profile/program diagnostics, convector settings, calendar and group-management services are included. Editable calendars and the schedule editor are available for convectors. B15/E32 water heaters and HPWH4_11 heat pump entities are read-only pending family-specific physical validation; their commands are blocked before MQTT publishing.
-- Service calls for schedule editing and group management now use the **`mytesy`** domain. There is no migration path that silently renames existing Home Assistant scripts or automations referring to old `tesy` services; update those manually.
-
 ## Estimated energy compatibility and domain migration
 
 The original cumulative **Energy (estimated)** sensor retains its original unique ID (`<MAC>_energy_estimated`), `total_increasing` state class, and calculation logic. The separate 30-day rolling estimate is informational only. Cloud-derived estimates are used only when a usable cumulative cloud series is available; missing cloud data falls back to the local estimate.
 
 **Warning:** The mandatory integration-domain rename from `tesy` to `mytesy` changes how Home Assistant associates config entries, devices, and entity registry entries. Identical per-device unique-ID suffixes **do not guarantee retention of the original entity IDs, Recorder statistics IDs or persisted integration history** when you remove and re-add the integration. A full Home Assistant backup and manual Energy dashboard/automation review are essential before migrating. This release does not automatically merge old entity history into the new domain.
+
+## License
+
+[MIT License](LICENSE.txt) · [Original Romanian translation](docs/licenta-originala-ro.md)

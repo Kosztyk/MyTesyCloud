@@ -14,10 +14,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: python -m pip install aiohttp
+      - run: python -m pip install aiohttp voluptuous playwright
       - run: python tools/check_repository.py
       - run: python -m unittest discover -s tests -v
       - run: python -m compileall -q custom_components
+      - name: Exercise the schedule panel in Chrome
+        run: python tools/check_schedule_panel.py
   hacs:
     name: HACS Validation
     runs-on: ubuntu-latest

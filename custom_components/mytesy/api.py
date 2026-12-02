@@ -7,13 +7,16 @@ import json
 import logging
 import ssl
 import threading
+from uuid import uuid4
 from typing import Any
 
 import aiohttp
 import paho.mqtt.client as mqtt
 
-from .device_families import supports_water_heater
+from .device_families import supports_convector
 from .const import (
+    CONVECTOR_MAX_TEMPERATURE,
+    CONVECTOR_MIN_TEMPERATURE,
     TESY_API_BASE,
     TESY_LANG,
     TESY_MQTT_HOST,
@@ -44,11 +47,11 @@ class _TesyMqttPublisher:
     def publish(self, *, mac: str, model: str, token: str, command: str, payload: dict[str, Any], request_type: str = "request") -> None:
         connect_event = threading.Event()
         publish_event = threading.Event()
-        result: dict[str, Any] = {"connect_rc": None, "publish_rc": None, "error": None}
+        result: dict[str, Any] = {"connect_rc": None, "publish_rc": None, "published": False}
 
         client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-            client_id=f"ha_mytesy_{self._app_id[:16]}",
+            client_id=f"mytesy_{uuid4().hex[:16]}",
             transport="websockets",
             protocol=mqtt.MQTTv311,
         )
@@ -72,12 +75,10 @@ class _TesyMqttPublisher:
                 publish_event.set()
 
         def on_publish(_client: mqtt.Client, _userdata: Any, _mid: int, _reason_code: Any = None, _properties: Any = None) -> None:
+            result["published"] = True
             publish_event.set()
 
         def on_disconnect(_client: mqtt.Client, _userdata: Any, _disconnect_flags: Any, reason_code: Any, _properties: Any = None) -> None:
-            rc = getattr(reason_code, "value", reason_code)
-            if rc not in (0, None) and result.get("error") is None:
-                result["error"] = f"disconnect rc={rc}"
             connect_event.set()
             publish_event.set()
 
@@ -101,10 +102,12 @@ class _TesyMqttPublisher:
             if result.get("publish_rc") not in (0, None):
                 raise TesyCloudError(f"Tesy MQTT publish failed: rc={result['publish_rc']}")
 
-            if result.get("error"):
-                _LOGGER.debug("Tesy MQTT disconnect note after publish: %s", result["error"])
-        except Exception as err:
-            raise TesyCloudError(str(err)) from err
+            if not result["published"]:
+                raise TesyCloudError("Tesy MQTT disconnected before the command was sent")
+        except TesyCloudError:
+            raise
+        except (OSError, ValueError, RuntimeError) as err:
+            raise TesyCloudError("Could not send the command to the Tesy MQTT broker") from err
         finally:
             try:
                 client.disconnect()
@@ -251,9 +254,9 @@ class TesyCloudApi:
         payload: dict[str, Any],
         request_type: str = "request",
     ) -> None:
-        if supports_water_heater(device):
+        if not supports_convector(device):
             raise TesyCloudError(
-                "MyTESY water heaters are read-only until commands are validated on physical hardware"
+                "This MyTESY appliance is read-only. CN05/CN06 convector commands do not apply to its model."
             )
         mac = str(device.get("mac") or (device.get("state") or {}).get("mac") or "").strip()
         model = str(device.get("model") or "").strip()
@@ -304,8 +307,13 @@ class TesyCloudApi:
     async def async_set_power(self, device: dict[str, Any], on: bool) -> None:
         await self.async_send_command(device, "onOff", {"status": "on" if on else "off"})
 
-    async def async_set_temperature(self, device: dict[str, Any], temperature: float) -> None:
-        await self.async_send_command(device, "setTemp", {"temp": int(round(temperature))})
+    async def async_set_temperature(self, device: dict[str, Any], temperature: float) -> int:
+        if isinstance(temperature, bool) or not CONVECTOR_MIN_TEMPERATURE <= temperature <= CONVECTOR_MAX_TEMPERATURE:
+            raise TesyCloudError("Convector target temperature must be between 10 and 30 °C")
+        # Home Assistant can convert a Fahrenheit setpoint to a fractional Celsius value.
+        target = round(temperature)
+        await self.async_send_command(device, "setTemp", {"temp": target})
+        return target
 
     async def async_set_mode(self, device: dict[str, Any], mode: str) -> None:
         await self.async_send_command(device, "setMode", {"name": mode})
